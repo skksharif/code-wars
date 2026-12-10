@@ -135,8 +135,10 @@ describe("arena: Ranked | Custom", () => {
     services.api.getRecentRooms.mockResolvedValue([
       {
         opponent: { ...ROOM_GUEST },
+        game: "code",
         difficulty: "easy",
         minutes: 10,
+        rounds: null,
         playedAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
       },
     ]);

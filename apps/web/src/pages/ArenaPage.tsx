@@ -4,6 +4,7 @@ import { BlitzMark } from "../components/BlitzMark";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { CustomPanel } from "../rooms/CustomPanel";
+import { RushMark, RushPanel } from "../rush/RushPanel";
 import { useAuth } from "../auth/AuthContext";
 import { formatClock } from "../battle/useBattle";
 import { Button } from "../components/ui";
@@ -31,17 +32,19 @@ export function ArenaPage() {
   const searchingRef = useRef(false);
   searchingRef.current = searching;
   const modeParam = params.get("mode");
-  const mode: ArenaMode = modeParam === "custom" || modeParam === "blitz" ? modeParam : "ranked";
+  const mode: ArenaMode =
+    modeParam === "custom" || modeParam === "blitz" || modeParam === "rush" ? modeParam : "ranked";
   const game: GameMode = mode === "blitz" ? "blitz" : "standard";
   const blitz = game === "blitz";
 
-  // Resume a battle in progress (for example after a reload).
+  // Resume a battle or Output Rush match in progress (for example after a reload).
   useEffect(() => {
     let active = true;
-    api.getActiveBattle().then(
-      (battleId) => {
+    Promise.all([api.getActiveBattle(), api.getActiveRush().catch(() => null)]).then(
+      ([battleId, rushId]) => {
         if (!active) return;
         if (battleId) navigate(`/battle/${battleId}`, { replace: true });
+        else if (rushId) navigate(`/rush/${rushId}`, { replace: true });
         else setSearch({ status: "idle" });
       },
       () => active && setSearch({ status: "idle" }),
@@ -109,11 +112,11 @@ export function ArenaPage() {
   }
   const tabs = <ModeTabs mode={mode} onChange={setMode} />;
 
-  if (mode === "custom") {
+  if (mode === "custom" || mode === "rush") {
     return (
       <main className="flex flex-1 flex-col gap-4 px-4 py-4 md:gap-6 md:px-[5%] md:py-10">
         {tabs}
-        <CustomPanel />
+        {mode === "rush" ? <RushPanel /> : <CustomPanel />}
       </main>
     );
   }
@@ -254,7 +257,7 @@ export function ArenaPage() {
   );
 }
 
-type ArenaMode = "ranked" | "blitz" | "custom";
+type ArenaMode = "ranked" | "blitz" | "rush" | "custom";
 
 const MODE_LABELS: Record<ArenaMode, React.ReactNode> = {
   ranked: "Ranked",
@@ -264,10 +267,19 @@ const MODE_LABELS: Record<ArenaMode, React.ReactNode> = {
       Blitz
     </span>
   ),
+  rush: (
+    <span className="inline-flex items-center gap-1.5">
+      <RushMark size={20} />
+      Rush
+    </span>
+  ),
   custom: "Custom",
 };
 
-/** Ranked (by rating), Blitz (5 minutes, its own rating) or Custom (a room with a friend). */
+/**
+ * Ranked (by rating), Blitz (5 minutes, its own rating), Rush (Output Rush,
+ * its own rating) or Custom (a room with a friend).
+ */
 function ModeTabs({ mode, onChange }: { mode: ArenaMode; onChange: (mode: ArenaMode) => void }) {
   return (
     <div
@@ -275,7 +287,7 @@ function ModeTabs({ mode, onChange }: { mode: ArenaMode; onChange: (mode: ArenaM
       aria-label="Match type"
       className="mx-auto flex w-full max-w-xl border-b border-line"
     >
-      {(["ranked", "blitz", "custom"] as const).map((key) => (
+      {(["ranked", "blitz", "rush", "custom"] as const).map((key) => (
         <button
           key={key}
           type="button"
@@ -287,7 +299,9 @@ function ModeTabs({ mode, onChange }: { mode: ArenaMode; onChange: (mode: ArenaM
               ? "border-transparent text-muted hover:text-ink"
               : key === "blitz"
                 ? "border-gold text-gold"
-                : "border-you text-you"
+                : key === "rush"
+                  ? "border-rush text-rush"
+                  : "border-you text-you"
           }`}
         >
           {MODE_LABELS[key]}

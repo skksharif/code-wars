@@ -33,3 +33,17 @@ describe("shared constants", () => {
     expect(USERNAME_PATTERN.test("<script>")).toBe(false);
   });
 });
+
+describe("Output Rush scoring", () => {
+  it("gives 100 plus up to 100 for speed, and nothing for a wrong answer", async () => {
+    const { rushPoints, rushRoundOffsetMs } = await import("./index");
+    expect(rushPoints(true, 0)).toBe(200);
+    expect(rushPoints(true, 6_000)).toBe(150);
+    expect(rushPoints(true, 12_000)).toBe(100);
+    expect(rushPoints(true, 99_000)).toBe(100);
+    expect(rushPoints(true, -50)).toBe(200);
+    expect(rushPoints(false, 0)).toBe(0);
+    expect(rushRoundOffsetMs(1)).toBe(0);
+    expect(rushRoundOffsetMs(3)).toBe(30_000);
+  });
+});

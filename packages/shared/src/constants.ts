@@ -102,3 +102,37 @@ export const AVATAR_INFO: Record<
 export function isAvatarId(value: unknown): value is AvatarId {
   return typeof value === "string" && (AVATARS as readonly string[]).includes(value);
 }
+
+/**
+ * Output Rush (decision D20): tap what a short snippet prints. Values match the
+ * database functions in 20261210000016_output_rush.sql.
+ */
+export const RUSH = {
+  getReadyMs: 10 * 1000,
+  /** Time to answer one round. */
+  roundMs: 12 * 1000,
+  /** After a round closes, the right answer and both picks are shown. */
+  revealMs: 3 * 1000,
+  /** Rounds in a quick match. */
+  quickRounds: 10,
+  basePoints: 100,
+  /** Extra points for answering at once, falling to 0 at the end of the round. */
+  speedPoints: 100,
+  optionCount: 4,
+} as const;
+
+/** Rounds a host can pick for an Output Rush room. */
+export const RUSH_ROUNDS = [5, 10, 15] as const;
+export type RushRounds = (typeof RUSH_ROUNDS)[number];
+
+/** Points for one answer given `elapsedMs` after its round opened. */
+export function rushPoints(correct: boolean, elapsedMs: number): number {
+  if (!correct) return 0;
+  const left = Math.min(1, Math.max(0, 1 - elapsedMs / RUSH.roundMs));
+  return RUSH.basePoints + Math.round(RUSH.speedPoints * left);
+}
+
+/** Milliseconds from the match start to the opening of `round` (counted from 1). */
+export function rushRoundOffsetMs(round: number): number {
+  return (round - 1) * (RUSH.roundMs + RUSH.revealMs);
+}

@@ -6,20 +6,27 @@ import { Button } from "../components/ui";
 import { ApiError, type Room, type RoomPlayer } from "../lib/api";
 import { tierFor } from "../lib/tiers";
 import { useMediaQuery } from "../lib/useMediaQuery";
-import { RoomCodeDisplay, settingsText, ShareRow, UnratedBadge } from "../rooms/parts";
+import {
+  matchPath,
+  RoomCodeDisplay,
+  roomsHome,
+  settingsText,
+  ShareRow,
+  UnratedBadge,
+} from "../rooms/parts";
 import { useServices } from "../services";
 
 type Load =
   { status: "loading" } | { status: "ready"; room: Room } | { status: "error"; message: string };
 
-function Ended({ title, text }: { title: string; text: string }) {
+function Ended({ title, text, home }: { title: string; text: string; home: string }) {
   return (
     <main className="mx-auto flex w-full max-w-md flex-col items-center gap-4 px-4 py-12 text-center">
       <h1 className="m-0 font-display text-3xl font-bold uppercase italic">{title}</h1>
       <p role="alert" className="m-0 text-soft">
         {text}
       </p>
-      <Link to="/arena?mode=custom" className="text-you">
+      <Link to={home} className="text-you">
         Back to the arena
       </Link>
     </main>
@@ -119,9 +126,8 @@ export function RoomPage() {
 
   const room = load.status === "ready" ? load.room : null;
   useEffect(() => {
-    if (room?.status === "started" && room.battleId) {
-      navigate(`/battle/${room.battleId}`, { replace: true });
-    }
+    const path = room?.status === "started" ? matchPath(room) : null;
+    if (path) navigate(path, { replace: true });
   }, [room, navigate]);
 
   if (load.status === "loading") {
@@ -131,23 +137,30 @@ export function RoomPage() {
       </p>
     );
   }
-  if (load.status === "error") return <Ended title="Room unavailable" text={load.message} />;
+  if (load.status === "error") {
+    return <Ended title="Room unavailable" text={load.message} home="/arena?mode=custom" />;
+  }
   const r = load.room;
+  const home = roomsHome(r.game);
+  const rush = r.game === "rush";
   if (r.status === "closed") {
     return (
       <Ended
         title="Room closed"
         text={r.isHost ? "You closed this room." : `${r.host.username} closed this room.`}
+        home={home}
       />
     );
   }
   if (r.status === "expired") {
-    return <Ended title="Room expired" text="Nobody started this room within 30 minutes." />;
+    return (
+      <Ended title="Room expired" text="Nobody started this room within 30 minutes." home={home} />
+    );
   }
   if (r.status === "started") {
     return (
       <p role="status" className="p-10 text-center text-muted">
-        Starting the battle…
+        {rush ? "Starting Output Rush…" : "Starting the battle…"}
       </p>
     );
   }
@@ -161,7 +174,8 @@ export function RoomPage() {
     setActionError(null);
     try {
       const started = await api.startRoom(r.id);
-      if (started.battleId) navigate(`/battle/${started.battleId}`, { replace: true });
+      const path = matchPath(started);
+      if (path) navigate(path, { replace: true });
     } catch (caught) {
       setActionError(caught instanceof ApiError ? caught.message : "Could not start the battle.");
       setBusy(null);
@@ -176,7 +190,7 @@ export function RoomPage() {
     } catch {
       // Leaving is best effort: an unused room expires by itself.
     }
-    navigate("/arena?mode=custom");
+    navigate(home);
   }
 
   const actions = (
@@ -185,6 +199,7 @@ export function RoomPage() {
         <>
           <Button
             className="w-full"
+            variant={rush ? "rush" : "primary"}
             disabled={!r.guest || busy !== null}
             onClick={() => void start()}
           >
@@ -192,7 +207,8 @@ export function RoomPage() {
               "Starting…"
             ) : (
               <>
-                <span aria-hidden="true">⚔&nbsp;</span>Start battle
+                <span aria-hidden="true">⚔&nbsp;</span>
+                {rush ? "Start Rush" : "Start battle"}
               </>
             )}
           </Button>

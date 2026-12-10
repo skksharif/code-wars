@@ -11,6 +11,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PROBLEMS, setHiddenTestSalt } from "./problems.ts";
+import { RUSH_QUESTIONS, rushOptions } from "./rush-questions.ts";
 
 const TAG = "$cw$";
 
@@ -63,6 +64,19 @@ export function buildSeedSql(salt: string): string {
     out.push("");
   }
 
+  // Output Rush questions. Public by design (the repository is public, D12).
+  for (const q of RUSH_QUESTIONS) {
+    const { options, answer } = rushOptions(q);
+    out.push(
+      `insert into public.rush_questions (slug, language, difficulty, code, options, answer)`,
+      `values (${quote(q.slug)}, ${quote(q.language)}, ${quote(q.difficulty)}, ${quote(q.code)}, ${quote(JSON.stringify(options))}::jsonb, ${answer})`,
+      `on conflict (slug) do update set`,
+      `  language = excluded.language, difficulty = excluded.difficulty, code = excluded.code,`,
+      `  options = excluded.options, answer = excluded.answer;`,
+    );
+  }
+  out.push("");
+
   return out.join("\n");
 }
 
@@ -88,5 +102,7 @@ if (process.argv[1] && process.argv[1].endsWith("generate.ts")) {
   }
   mkdirSync(dirname(SEED_PATH), { recursive: true });
   writeFileSync(SEED_PATH, buildSeedSql(salt), "utf8");
-  console.log(`Wrote ${SEED_PATH} (${PROBLEMS.length} problems). Do not commit it.`);
+  console.log(
+    `Wrote ${SEED_PATH} (${PROBLEMS.length} problems, ${RUSH_QUESTIONS.length} Rush questions). Do not commit it.`,
+  );
 }

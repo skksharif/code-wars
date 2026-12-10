@@ -12,6 +12,8 @@ import type {
   Notifications,
   Rematch,
   Room,
+  RushRound,
+  RushState,
 } from "../lib/api";
 import type {
   BattleWatchHandlers,
@@ -104,13 +106,89 @@ export function room(overrides: Partial<Room> = {}): Room {
     id: ROOM_ID,
     code: "K7M2QX",
     status: "open",
+    game: "code",
     difficulty: "any",
     minutes: 15,
+    rounds: null,
     expiresAt: iso(29 * 60_000),
     battleId: null,
+    rushMatchId: null,
     isHost: true,
     host: { userId: "user-1", username: "coder_42", avatar: "nova", rating: 1216 },
     guest: null,
+    ...overrides,
+  };
+}
+
+export const RUSH_ID = "55555555-5555-4555-8555-555555555555";
+
+/** An Output Rush round that opened `ageMs` ago (12 s to answer, then 3 s reveal). */
+export function rushRound(round: number, ageMs: number, overrides: Partial<RushRound> = {}) {
+  return {
+    round,
+    opensAt: iso(-ageMs),
+    closesAt: iso(12_000 - ageMs),
+    language: "python",
+    difficulty: "easy",
+    code: "x = [1, 2, 3]\nprint(x[-1] * 2)",
+    options: ["2", "6", "-2", "Error"],
+    revealed: ageMs >= 12_000,
+    answer: ageMs >= 12_000 ? 1 : null,
+    yourChoice: null,
+    yourPoints: null,
+    rivalAnswered: false,
+    rivalChoice: null,
+    rivalPoints: null,
+    ...overrides,
+  } satisfies RushRound;
+}
+
+/**
+ * A rated 10-round Output Rush match whose first round opened 2 seconds ago,
+ * unless overridden.
+ */
+export function rushState(overrides: Partial<RushState> = {}): RushState {
+  return {
+    serverTime: iso(0),
+    match: {
+      id: RUSH_ID,
+      status: "active",
+      isRated: true,
+      rounds: 10,
+      roundMs: 12_000,
+      revealMs: 3_000,
+      startsAt: iso(-2_000),
+      endsAt: iso(148_000),
+      finishedAt: null,
+      winnerId: null,
+      finishReason: null,
+      roomCode: null,
+    },
+    players: [
+      {
+        userId: "user-1",
+        username: "coder_42",
+        avatar: "nova",
+        isYou: true,
+        ratingBefore: 1232,
+        ratingAfter: null,
+        result: null,
+        correct: null,
+        score: 0,
+      },
+      {
+        userId: "user-2",
+        username: "byte_rival",
+        avatar: "pixel",
+        isYou: false,
+        ratingBefore: 1210,
+        ratingAfter: null,
+        result: null,
+        correct: null,
+        score: 0,
+      },
+    ],
+    rounds: [rushRound(1, 2_000)],
     ...overrides,
   };
 }
@@ -171,6 +249,8 @@ export interface FakeServices extends Services {
   friendList: FriendList;
   /** Room pages watching for changes, to simulate live room updates. */
   roomWatchers: (() => void)[];
+  /** Output Rush pages watching their match. */
+  rushWatchers: (() => void)[];
   solutions: FinalSubmission[];
   leaderboard: LeaderboardEntry[] | Error;
   /** Which rankings were asked for, in order. */
@@ -183,6 +263,7 @@ export function createFakeServices(): FakeServices {
   const watchers: BattleWatchHandlers[] = [];
   const lobby: FakeServices["lobby"] = [];
   const roomWatchers: (() => void)[] = [];
+  const rushWatchers: (() => void)[] = [];
   const notificationWatchers: (() => void)[] = [];
   const rematchWatchers: (() => void)[] = [];
   const sentEmotes: string[] = [];
@@ -192,6 +273,7 @@ export function createFakeServices(): FakeServices {
     sentEmotes,
     lobby,
     roomWatchers,
+    rushWatchers,
     notificationWatchers,
     notifications: {
       serverTime: iso(0),
@@ -244,6 +326,21 @@ export function createFakeServices(): FakeServices {
       createRoom: vi.fn<ApiClient["createRoom"]>(async (difficulty, minutes) =>
         room({ difficulty, minutes }),
       ),
+      createRushRoom: vi.fn<ApiClient["createRushRoom"]>(async (difficulty, rounds) =>
+        room({ game: "rush", difficulty, rounds }),
+      ),
+      joinRush: vi.fn<ApiClient["joinRush"]>(async () => ({ status: "queued", waitedMs: 0 })),
+      cancelRush: vi.fn<ApiClient["cancelRush"]>(async () => undefined),
+      getActiveRush: vi.fn<ApiClient["getActiveRush"]>(async () => null),
+      getRush: vi.fn<ApiClient["getRush"]>(async () => rushState()),
+      answerRush: vi.fn<ApiClient["answerRush"]>(async (_id, round, choice) => ({
+        round,
+        choice,
+        correct: choice === 1,
+        points: choice === 1 ? 183 : 0,
+        answer: 1,
+      })),
+      forfeitRush: vi.fn<ApiClient["forfeitRush"]>(async () => undefined),
       getCurrentRoom: vi.fn<ApiClient["getCurrentRoom"]>(async () => null),
       getRecentRooms: vi.fn<ApiClient["getRecentRooms"]>(async () => []),
       getRoomByCode: vi.fn<ApiClient["getRoomByCode"]>(async (code) =>
@@ -315,6 +412,12 @@ export function createFakeServices(): FakeServices {
         rematchWatchers.push(onChange);
         return () => {
           rematchWatchers.splice(rematchWatchers.indexOf(onChange), 1);
+        };
+      },
+      watchRush: (_matchId, onChange) => {
+        rushWatchers.push(onChange);
+        return () => {
+          rushWatchers.splice(rushWatchers.indexOf(onChange), 1);
         };
       },
       watchRoom: (_roomId, onChange) => {

@@ -152,8 +152,10 @@ describe("custom rooms API", () => {
       rooms: [
         {
           opponent: expect.objectContaining({ username: "host_player" }),
+          game: "code",
           difficulty: "hard",
           minutes: 30,
+          rounds: null,
           playedAt: expect.any(String),
         },
       ],

@@ -1,9 +1,14 @@
-import { ROOM_CODE_LENGTH, type RoomDifficulty, type RoomMinutes } from "@code-wars/shared";
+import {
+  ROOM_CODE_LENGTH,
+  type RoomDifficulty,
+  type RoomMinutes,
+  type RushRounds,
+} from "@code-wars/shared";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Avatar } from "../components/Avatar";
 import { Button } from "../components/ui";
-import { ApiError, type RecentRoom, type Room } from "../lib/api";
+import { ApiError, type RecentRoom, type Room, type RoomGame } from "../lib/api";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import { useServices } from "../services";
 import {
@@ -12,6 +17,7 @@ import {
   DIFFICULTY_LABELS,
   DifficultyChooser,
   MinutesChooser,
+  RoundsChooser,
   settingsText,
   UnratedBadge,
 } from "./parts";
@@ -55,11 +61,23 @@ function SettingChip({
   );
 }
 
-function CreateCard({ onCreate }: { onCreate: (d: RoomDifficulty, m: RoomMinutes) => void }) {
+/** The room's settings: difficulty, plus minutes (coding battle) or rounds (Output Rush). */
+export type RoomSettings =
+  | { game: "code"; difficulty: RoomDifficulty; minutes: RoomMinutes }
+  | { game: "rush"; difficulty: RoomDifficulty; rounds: RushRounds };
+
+function CreateCard({ game, onCreate }: { game: RoomGame; onCreate: (s: RoomSettings) => void }) {
   const wide = useMediaQuery(WIDE_QUERY);
   const [difficulty, setDifficulty] = useState<RoomDifficulty>("any");
   const [minutes, setMinutes] = useState<RoomMinutes>(15);
+  const [rounds, setRounds] = useState<RushRounds>(10);
   const [open, setOpen] = useState<"difficulty" | "minutes" | null>(null);
+  const rush = game === "rush";
+  const length = rush ? (
+    <RoundsChooser value={rounds} onChange={setRounds} />
+  ) : (
+    <MinutesChooser value={minutes} onChange={setMinutes} />
+  );
 
   return (
     <section
@@ -90,7 +108,7 @@ function CreateCard({ onCreate }: { onCreate: (d: RoomDifficulty, m: RoomMinutes
       {wide ? (
         <>
           <DifficultyChooser value={difficulty} onChange={setDifficulty} />
-          <MinutesChooser value={minutes} onChange={setMinutes} />
+          {length}
         </>
       ) : (
         <>
@@ -102,8 +120,8 @@ function CreateCard({ onCreate }: { onCreate: (d: RoomDifficulty, m: RoomMinutes
               onToggle={() => setOpen(open === "difficulty" ? null : "difficulty")}
             />
             <SettingChip
-              icon="⏱"
-              label={`${minutes} min`}
+              icon={rush ? "#" : "⏱"}
+              label={rush ? `${rounds} rounds` : `${minutes} min`}
               open={open === "minutes"}
               onToggle={() => setOpen(open === "minutes" ? null : "minutes")}
             />
@@ -117,7 +135,16 @@ function CreateCard({ onCreate }: { onCreate: (d: RoomDifficulty, m: RoomMinutes
               }}
             />
           ) : null}
-          {open === "minutes" ? (
+          {open === "minutes" && rush ? (
+            <RoundsChooser
+              value={rounds}
+              onChange={(r) => {
+                setRounds(r);
+                setOpen(null);
+              }}
+            />
+          ) : null}
+          {open === "minutes" && !rush ? (
             <MinutesChooser
               value={minutes}
               onChange={(m) => {
@@ -129,7 +156,13 @@ function CreateCard({ onCreate }: { onCreate: (d: RoomDifficulty, m: RoomMinutes
         </>
       )}
 
-      <Button className="w-full" onClick={() => onCreate(difficulty, minutes)}>
+      <Button
+        className="w-full"
+        variant={rush ? "rush" : "primary"}
+        onClick={() =>
+          onCreate(rush ? { game, difficulty, rounds } : { game: "code", difficulty, minutes })
+        }
+      >
         Create room
       </Button>
       <p className="m-0 text-center font-mono text-xs text-muted">
@@ -253,8 +286,11 @@ function JoinCard({
   );
 }
 
-/** The arena's Custom tab: create a room for a friend, or join one with a code. */
-export function CustomPanel() {
+/**
+ * The arena's Custom tab (and Output Rush's "Play a friend"): create a room
+ * for a friend, or join one with a code.
+ */
+export function CustomPanel({ game = "code" }: { game?: RoomGame }) {
   const { api } = useServices();
   const navigate = useNavigate();
   const [current, setCurrent] = useState<Room | null>(null);
@@ -270,20 +306,23 @@ export function CustomPanel() {
       () => undefined,
     );
     api.getRecentRooms().then(
-      (rooms) => active && setRecent(rooms),
+      (rooms) => active && setRecent(rooms.filter((r) => (r.game ?? "code") === game)),
       () => undefined,
     );
     return () => {
       active = false;
     };
-  }, [api]);
+  }, [api, game]);
 
-  async function create(difficulty: RoomDifficulty, minutes: RoomMinutes) {
+  async function create(settings: RoomSettings) {
     if (creating) return;
     setCreating(true);
     setError(null);
     try {
-      const room = await api.createRoom(difficulty, minutes);
+      const room =
+        settings.game === "rush"
+          ? await api.createRushRoom(settings.difficulty, settings.rounds)
+          : await api.createRoom(settings.difficulty, settings.minutes);
       navigate(`/room/${room.id}`);
     } catch (caught) {
       setError(caught instanceof ApiError ? caught.message : "Could not create the room.");
@@ -293,7 +332,11 @@ export function CustomPanel() {
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
-      <p className="m-0 text-center text-soft">Play a friend: unrated, same problem, same clock.</p>
+      <p className="m-0 text-center text-soft">
+        {game === "rush"
+          ? "Play a friend: unrated, same snippets, same clock."
+          : "Play a friend: unrated, same problem, same clock."}
+      </p>
 
       {current ? (
         <section
@@ -325,8 +368,17 @@ export function CustomPanel() {
       ) : null}
 
       <div className="grid gap-4 lg:grid-cols-2 lg:gap-6">
-        <CreateCard onCreate={(d, m) => void create(d, m)} />
-        <JoinCard recent={recent} onRecent={(r) => void create(r.difficulty, r.minutes)} />
+        <CreateCard game={game} onCreate={(s) => void create(s)} />
+        <JoinCard
+          recent={recent}
+          onRecent={(r) =>
+            void create(
+              r.game === "rush"
+                ? { game: "rush", difficulty: r.difficulty, rounds: r.rounds ?? 10 }
+                : { game: "code", difficulty: r.difficulty, minutes: r.minutes },
+            )
+          }
+        />
       </div>
     </div>
   );

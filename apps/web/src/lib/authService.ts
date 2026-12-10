@@ -14,6 +14,8 @@ export interface Profile {
   draws: number;
   /** Blitz has its own rating and record. */
   blitz: { rating: number; wins: number; losses: number; draws: number };
+  /** Output Rush rating ("Rush Points") and record. */
+  rush: { rating: number; wins: number; losses: number; draws: number };
 }
 
 /** A message that is safe and useful to show to the user. */
@@ -152,16 +154,20 @@ export function createSupabaseAuthService(supabase: SupabaseClient): AuthService
       const { data } = await supabase
         .from("profiles")
         .select(
-          "username, avatar, rating, wins, losses, draws, blitz_rating, blitz_wins, blitz_losses, blitz_draws",
+          "username, avatar, rating, wins, losses, draws, blitz_rating, blitz_wins, blitz_losses, blitz_draws, rush_rating, rush_wins, rush_losses, rush_draws",
         )
         .eq("id", userId)
         .maybeSingle();
       if (!data) return null;
-      const row = data as Omit<Profile, "blitz"> & {
+      const row = data as Omit<Profile, "blitz" | "rush"> & {
         blitz_rating: number | null;
         blitz_wins: number | null;
         blitz_losses: number | null;
         blitz_draws: number | null;
+        rush_rating: number | null;
+        rush_wins: number | null;
+        rush_losses: number | null;
+        rush_draws: number | null;
       };
       return {
         username: row.username,
@@ -175,6 +181,12 @@ export function createSupabaseAuthService(supabase: SupabaseClient): AuthService
           wins: row.blitz_wins ?? 0,
           losses: row.blitz_losses ?? 0,
           draws: row.blitz_draws ?? 0,
+        },
+        rush: {
+          rating: row.rush_rating ?? 1200,
+          wins: row.rush_wins ?? 0,
+          losses: row.rush_losses ?? 0,
+          draws: row.rush_draws ?? 0,
         },
       };
     },

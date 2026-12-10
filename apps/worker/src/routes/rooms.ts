@@ -1,4 +1,4 @@
-import { ROOM_CODE_PATTERN, ROOM_DIFFICULTIES, ROOM_MINUTES } from "@code-wars/shared";
+import { ROOM_CODE_PATTERN, ROOM_DIFFICULTIES, ROOM_MINUTES, RUSH_ROUNDS } from "@code-wars/shared";
 import type { Context, Hono } from "hono";
 import { z } from "zod";
 import type { AppContext } from "../app";
@@ -16,10 +16,13 @@ interface RoomRow {
   id: string;
   code: string;
   status: string;
+  game: "code" | "rush";
   difficulty: string;
   duration_minutes: number;
+  rounds: number | null;
   expires_at: string;
   battle_id: string | null;
+  rush_match_id: string | null;
   is_host: boolean;
   host: RoomPlayerRow;
   guest: RoomPlayerRow | null;
@@ -39,10 +42,14 @@ export function toRoom(row: RoomRow) {
     id: row.id,
     code: row.code,
     status: row.status,
+    /** "code" (a coding battle) or "rush" (Output Rush). */
+    game: row.game,
     difficulty: row.difficulty,
     minutes: row.duration_minutes,
+    rounds: row.rounds,
     expiresAt: row.expires_at,
     battleId: row.battle_id,
+    rushMatchId: row.rush_match_id,
     isHost: row.is_host,
     host: player(row.host),
     guest: row.guest ? player(row.guest) : null,
@@ -51,14 +58,26 @@ export function toRoom(row: RoomRow) {
 
 export type { RoomRow };
 
-const createSchema = z.object({
-  difficulty: z.enum(ROOM_DIFFICULTIES),
-  minutes: z.union([
-    z.literal(ROOM_MINUTES[0]),
-    z.literal(ROOM_MINUTES[1]),
-    z.literal(ROOM_MINUTES[2]),
-  ]),
-});
+const createSchema = z.union([
+  z.object({
+    game: z.literal("code").optional(),
+    difficulty: z.enum(ROOM_DIFFICULTIES),
+    minutes: z.union([
+      z.literal(ROOM_MINUTES[0]),
+      z.literal(ROOM_MINUTES[1]),
+      z.literal(ROOM_MINUTES[2]),
+    ]),
+  }),
+  z.object({
+    game: z.literal("rush"),
+    difficulty: z.enum(ROOM_DIFFICULTIES),
+    rounds: z.union([
+      z.literal(RUSH_ROUNDS[0]),
+      z.literal(RUSH_ROUNDS[1]),
+      z.literal(RUSH_ROUNDS[2]),
+    ]),
+  }),
+]);
 
 /** Codes are case-insensitive; anything else is rejected before the database. */
 const codeSchema = z
@@ -76,11 +95,19 @@ export function registerRoomRoutes(app: Hono<AppContext>): void {
   app.post("/api/rooms", async (c) => {
     const body = createSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) throw new ApiError("INVALID_INPUT");
-    const room = await c.get("db").rpc<RoomRow>("create_room", {
-      p_user: c.get("userId"),
-      p_difficulty: body.data.difficulty,
-      p_minutes: body.data.minutes,
-    });
+    const settings = body.data;
+    const room =
+      settings.game === "rush"
+        ? await c.get("db").rpc<RoomRow>("create_rush_room", {
+            p_user: c.get("userId"),
+            p_difficulty: settings.difficulty,
+            p_rounds: settings.rounds,
+          })
+        : await c.get("db").rpc<RoomRow>("create_room", {
+            p_user: c.get("userId"),
+            p_difficulty: settings.difficulty,
+            p_minutes: settings.minutes,
+          });
     return c.json(toRoom(room));
   });
 
@@ -97,16 +124,20 @@ export function registerRoomRoutes(app: Hono<AppContext>): void {
     const rows = await c.get("db").rpc<
       {
         opponent: RoomPlayerRow;
+        game: "code" | "rush";
         difficulty: string;
         duration_minutes: number;
+        rounds: number | null;
         played_at: string;
       }[]
     >("get_recent_rooms", { p_user: c.get("userId") });
     return c.json({
       rooms: rows.map((r) => ({
         opponent: player(r.opponent),
+        game: r.game,
         difficulty: r.difficulty,
         minutes: r.duration_minutes,
+        rounds: r.rounds,
         playedAt: r.played_at,
       })),
     });

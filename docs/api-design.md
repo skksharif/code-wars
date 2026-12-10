@@ -47,9 +47,20 @@ Rematch: `{ status: none|pending|accepted|declined|expired|cancelled, requestedB
 
 Challenge: `{ id, status: pending|accepted|declined|expired|cancelled, cancelReason, difficulty, minutes, expiresAt, battleId, isChallenger, challenger, challenged, serverTime }`.
 
-Room: `{ id, code, status: open|started|closed|expired, difficulty, minutes, expiresAt, battleId, isHost, host, guest, serverTime }`, where host and guest are `{ userId, username, avatar, rating }`. `GET /battles/:id` also returns `battle.isRated` and `battle.roomCode`.
+Room: `{ id, code, status: open|started|closed|expired, game: code|rush, difficulty, minutes, rounds, expiresAt, battleId, rushMatchId, isHost, host, guest, serverTime }`, where host and guest are `{ userId, username, avatar, rating }`. `POST /rooms` with `{ game: "rush", difficulty, rounds: 5|10|15 }` makes an Output Rush room; starting it sets `rushMatchId` instead of `battleId`. `GET /battles/:id` also returns `battle.isRated` and `battle.roomCode`.
 
-Scheduled (Cron Trigger, every minute): `finalize_expired_battles()` and `sweep_stale()`.
+### Output Rush (D20)
+
+| Method | Path | Body | Success response | Notes |
+|---|---|---|---|---|
+| POST | `/rush/join` | — | `{ status: "queued", waitedMs }`, `{ status: "matched", matchId }` or `{ status: "timeout" }` | Quick match by Rush rating; heartbeat every 5 s. `ALREADY_IN_BATTLE` while in a coding battle |
+| POST | `/rush/cancel` | — | `{ ok: true }` | |
+| GET | `/rush/active` | — | `{ matchId \| null }` | Resume after a reload |
+| GET | `/rush/:id` | — | `{ serverTime, match, players, rounds }` | Players only. A round appears when it opens; `answer` only once you answered or it is revealed; the rival's `rivalChoice`/`rivalPoints` and score only after each reveal |
+| POST | `/rush/:id/answer` | `{ round: 1-15, choice: 0-3 }` | `{ round, choice, correct, points, answer }` | `ROUND_CLOSED`, `ALREADY_ANSWERED`, `BATTLE_NOT_STARTED`, `BATTLE_NOT_ACTIVE`. Scored by the server clock |
+| POST | `/rush/:id/forfeit` | — | `{ ok: true }` | A loss; idempotent |
+
+Scheduled (Cron Trigger, every minute): `finalize_expired_battles()`, `finalize_expired_rush()` and `sweep_stale()`.
 
 ### Error format
 ```json
@@ -73,7 +84,7 @@ Scheduled (Cron Trigger, every minute): `finalize_expired_battles()` and `sweep_
 |---|---|
 | Sign up, sign in, sign out, session | Supabase Auth |
 | Username availability | RPC `is_username_available` |
-| Leaderboard | view `leaderboard` |
+| Leaderboard | views `leaderboard`, `blitz_leaderboard`, `rush_leaderboard` |
 | Any user's public profile page (`/u/<username>`) | RPC `get_public_profile` (callable without logging in) |
 | Own battle history and rating history | `battles`, `battle_players`, view `rating_history` |
 | Own submissions; opponent's final submission after the battle is finished | `submissions` |
@@ -86,6 +97,7 @@ Scheduled (Cron Trigger, every minute): `finalize_expired_battles()` and `sweep_
 | `battle_players` rows, filter `battle_id=eq.<battleId>` | Postgres Changes | attempts, best_passed, language, result, rating_after | participants (RLS) |
 | `battle_players` inserts, filter `user_id=eq.<me>` | Postgres Changes | new battle id | the matched user |
 | `battle:<battleId>` | Presence (private channel) | online/offline | participants |
+| `rush_matches` row and `rush_players` rows of a match | Postgres Changes | status, who has answered which round (never the answer) | the two players (RLS); a hint to refetch `/rush/:id` |
 | `lobby` | Presence only (private channel), keyed by user id | players online count shown in the arena | any signed-in player |
 
 Clients never send authoritative data over Realtime.

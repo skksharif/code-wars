@@ -33,7 +33,12 @@ export interface LiveService {
   watchRematch(battleId: string, onChange: () => void): () => void;
   /** Calls `onChange` when the room row changes (someone joined, left, or it started). */
   watchRoom(roomId: string, onChange: () => void): () => void;
+  /** Calls `onChange` when an Output Rush match changes (an answer came in, or it ended). */
+  watchRush(matchId: string, onChange: () => void): () => void;
 }
+
+/** Which rating a leaderboard ranks by. */
+export type RankingMode = GameMode | "rush";
 
 export interface FinalSubmission {
   userId: string;
@@ -102,7 +107,7 @@ export interface BattleData {
   /** Anyone's public profile, or null if there is no such player. */
   getPublicProfile(username: string): Promise<PublicProfile | null>;
   /** Top players by rating. Public. */
-  getLeaderboard(limit: number, mode?: GameMode): Promise<LeaderboardEntry[]>;
+  getLeaderboard(limit: number, mode?: RankingMode): Promise<LeaderboardEntry[]>;
   /** The user's finished battles, newest first. */
   getHistory(userId: string): Promise<HistoryEntry[]>;
   /** Each player's latest submitted solution. The opponent's is readable only after the battle. */
@@ -213,6 +218,31 @@ export function createSupabaseLive(supabase: SupabaseClient): LiveService {
       };
     },
 
+    watchRush(matchId, onChange) {
+      // Row-level security limits both streams to the two players.
+      const channel = supabase
+        .channel(`rush-changes:${matchId}`)
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "rush_matches", filter: `id=eq.${matchId}` },
+          () => onChange(),
+        )
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "rush_players",
+            filter: `match_id=eq.${matchId}`,
+          },
+          () => onChange(),
+        )
+        .subscribe();
+      return () => {
+        void supabase.removeChannel(channel);
+      };
+    },
+
     watchRoom(roomId, onChange) {
       const channel = supabase
         .channel(`room-changes:${roomId}`)
@@ -313,7 +343,13 @@ export function createSupabaseBattleData(supabase: SupabaseClient): BattleData {
 
     async getLeaderboard(limit, mode = "standard") {
       const { data, error } = await supabase
-        .from(mode === "blitz" ? "blitz_leaderboard" : "leaderboard")
+        .from(
+          mode === "blitz"
+            ? "blitz_leaderboard"
+            : mode === "rush"
+              ? "rush_leaderboard"
+              : "leaderboard",
+        )
         .select("id, username, avatar, rating, wins, losses, draws, rank")
         .order("rating", { ascending: false })
         .order("username")

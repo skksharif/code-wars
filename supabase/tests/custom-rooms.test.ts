@@ -443,8 +443,10 @@ describe("recent rooms", () => {
     expect(await recent(host)).toEqual([
       {
         opponent: expect.objectContaining({ username: "guest_player" }),
+        game: "code",
         difficulty: "easy",
         duration_minutes: 10,
+        rounds: null,
         played_at: expect.any(String),
       },
     ]);

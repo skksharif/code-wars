@@ -3,8 +3,10 @@ import {
   ROOM_CODE_LENGTH,
   ROOM_DIFFICULTIES,
   ROOM_MINUTES,
+  RUSH_ROUNDS,
   type RoomDifficulty,
   type RoomMinutes,
+  type RushRounds,
 } from "@code-wars/shared";
 import { useEffect, useState } from "react";
 import { Avatar } from "../components/Avatar";
@@ -17,10 +19,24 @@ export const DIFFICULTY_LABELS: Record<RoomDifficulty, string> = {
   hard: "Hard",
 };
 
-export function settingsText(room: Pick<Room, "difficulty" | "minutes">): string {
+export function settingsText(
+  room: Pick<Room, "difficulty" | "minutes"> & Partial<Pick<Room, "game" | "rounds">>,
+): string {
   const difficulty =
     room.difficulty === "any" ? "Any difficulty" : DIFFICULTY_LABELS[room.difficulty];
+  if (room.game === "rush") return `Output Rush · ${difficulty} · ${room.rounds} rounds`;
   return `${difficulty} · ${room.minutes} min`;
+}
+
+/** Where to go back to from a room: the Custom tab, or Output Rush's friend tab. */
+export function roomsHome(game: Room["game"] | undefined): string {
+  return game === "rush" ? "/arena?mode=rush&with=friend" : "/arena?mode=custom";
+}
+
+/** Where a started room's match is played. */
+export function matchPath(room: Pick<Room, "game" | "battleId" | "rushMatchId">): string | null {
+  if (room.game === "rush") return room.rushMatchId ? `/rush/${room.rushMatchId}` : null;
+  return room.battleId ? `/battle/${room.battleId}` : null;
 }
 
 export function joinLink(code: string): string {
@@ -102,6 +118,12 @@ export function MinutesChooser(props: {
 }) {
   return (
     <Segmented label="Time limit" options={ROOM_MINUTES} format={(m) => `${m} min`} {...props} />
+  );
+}
+
+export function RoundsChooser(props: { value: RushRounds; onChange: (value: RushRounds) => void }) {
+  return (
+    <Segmented label="Rounds" options={RUSH_ROUNDS} format={(r) => `${r} rounds`} {...props} />
   );
 }
 

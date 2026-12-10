@@ -5,8 +5,8 @@ import { useEffect, useState } from "react";
 import { BlitzMark } from "../components/BlitzMark";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import type { GameMode } from "../lib/api";
-import type { LeaderboardEntry } from "../lib/live";
+import type { LeaderboardEntry, RankingMode } from "../lib/live";
+import { RushMark } from "../rush/RushPanel";
 import { useServices } from "../services";
 import { Avatar } from "../components/Avatar";
 
@@ -52,7 +52,8 @@ export function RankingsPage() {
   const { data } = useServices();
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
-  const mode: GameMode = params.get("mode") === "blitz" ? "blitz" : "standard";
+  const modeParam = params.get("mode");
+  const mode: RankingMode = modeParam === "blitz" || modeParam === "rush" ? modeParam : "standard";
   const [entries, setEntries] = useState<LeaderboardEntry[] | "loading" | "error">("loading");
 
   useEffect(() => {
@@ -73,25 +74,32 @@ export function RankingsPage() {
         Global rankings
       </h1>
       <div role="tablist" aria-label="Rating" className="flex w-max border border-line-strong">
-        {(["standard", "blitz"] as const).map((key) => (
+        {(["standard", "blitz", "rush"] as const).map((key) => (
           <button
             key={key}
             type="button"
             role="tab"
             aria-selected={mode === key}
-            onClick={() => setParams(key === "blitz" ? { mode: "blitz" } : {}, { replace: true })}
+            onClick={() => setParams(key === "standard" ? {} : { mode: key }, { replace: true })}
             className={`h-11 cursor-pointer border-0 px-5 font-display text-sm font-bold tracking-[0.14em] uppercase ${
               mode !== key
                 ? "bg-transparent text-muted hover:text-ink"
                 : key === "blitz"
                   ? "bg-gold/15 text-gold"
-                  : "bg-you/15 text-you"
+                  : key === "rush"
+                    ? "bg-rush/15 text-rush"
+                    : "bg-you/15 text-you"
             }`}
           >
             {key === "blitz" ? (
               <span className="inline-flex items-center gap-1.5">
                 <BlitzMark size={18} />
                 Blitz
+              </span>
+            ) : key === "rush" ? (
+              <span className="inline-flex items-center gap-1.5">
+                <RushMark size={18} />
+                Rush
               </span>
             ) : (
               "Ranked"

@@ -5,7 +5,7 @@ import { Avatar } from "../components/Avatar";
 import { Button } from "../components/ui";
 import { ApiError, type Room } from "../lib/api";
 import { tierFor } from "../lib/tiers";
-import { settingsText, UnratedBadge } from "../rooms/parts";
+import { matchPath, roomsHome, settingsText, UnratedBadge } from "../rooms/parts";
 import { useServices } from "../services";
 
 type Lookup =
@@ -98,8 +98,9 @@ export function JoinPage() {
   }
 
   const { room } = lookup;
-  if (room.status === "started" && room.battleId) {
-    return <Navigate to={`/battle/${room.battleId}`} replace />;
+  const started = room.status === "started" ? matchPath(room) : null;
+  if (started) {
+    return <Navigate to={started} replace />;
   }
   // Your own room, or one you are already the guest of (the server answers
   // "room full" to anyone else once a guest is in): go straight there.
@@ -138,7 +139,7 @@ export function JoinPage() {
         </p>
       ) : null}
       <Link
-        to="/arena?mode=custom"
+        to={roomsHome(room.game)}
         className="inline-flex h-12 items-center justify-center border border-line-strong font-display font-semibold tracking-widest text-ink uppercase no-underline hover:border-muted"
       >
         Cancel

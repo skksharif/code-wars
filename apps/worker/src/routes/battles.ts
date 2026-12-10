@@ -184,6 +184,7 @@ export function registerBattleRoutes(app: Hono<AppContext>): void {
  */
 export async function runScheduledSweep(db: Db): Promise<{ finalized: number }> {
   const finalized = await db.rpc<number>("finalize_expired_battles");
+  const rush = await db.rpc<number>("finalize_expired_rush");
   await db.rpc("sweep_stale");
-  return { finalized };
+  return { finalized: finalized + rush };
 }

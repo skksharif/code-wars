@@ -14,6 +14,7 @@ import { LoginPage } from "./pages/LoginPage";
 const PrivacyPage = lazyPage(() => import("./pages/PrivacyPage").then((m) => m.PrivacyPage));
 const ArenaPage = lazyPage(() => import("./pages/ArenaPage").then((m) => m.ArenaPage));
 const BattlePage = lazyPage(() => import("./pages/BattlePage").then((m) => m.BattlePage));
+const RushPage = lazyPage(() => import("./pages/RushPage").then((m) => m.RushPage));
 const FriendsPage = lazyPage(() => import("./pages/FriendsPage").then((m) => m.FriendsPage));
 const JoinPage = lazyPage(() => import("./pages/JoinPage").then((m) => m.JoinPage));
 const RoomPage = lazyPage(() => import("./pages/RoomPage").then((m) => m.RoomPage));
@@ -70,6 +71,14 @@ export function App() {
                 element={
                   <RequireAuth>
                     <BattlePage />
+                  </RequireAuth>
+                }
+              />
+              <Route
+                path="/rush/:id"
+                element={
+                  <RequireAuth>
+                    <RushPage />
                   </RequireAuth>
                 }
               />

@@ -11,6 +11,7 @@ import { registerMatchmakingRoutes } from "./routes/matchmaking";
 import { registerFriendRoutes } from "./routes/friends";
 import { registerProfileRoutes } from "./routes/profile";
 import { registerRoomRoutes } from "./routes/rooms";
+import { registerRushRoutes } from "./routes/rush";
 import { registerSubmissionRoutes } from "./routes/submissions";
 
 export interface AppContext {
@@ -77,6 +78,7 @@ export function createApp(overrides: Partial<AppDeps> = {}): Hono<AppContext> {
   registerProfileRoutes(app);
   registerRoomRoutes(app);
   registerFriendRoutes(app);
+  registerRushRoutes(app);
 
   app.notFound((c) => c.json(new ApiError("NOT_FOUND").toBody(), 404));
 

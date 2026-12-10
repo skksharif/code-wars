@@ -1,4 +1,4 @@
-import type { Language, RoomDifficulty, RoomMinutes, Verdict } from "@code-wars/shared";
+import type { Language, RoomDifficulty, RoomMinutes, RushRounds, Verdict } from "@code-wars/shared";
 
 /** An error returned by the Worker API, or a network failure (code NETWORK). */
 export class ApiError extends Error {
@@ -99,16 +99,24 @@ export interface RoomPlayer {
   rating: number;
 }
 
+/** What a room is for: a coding battle or Output Rush. */
+export type RoomGame = "code" | "rush";
+
 /** A custom match room, as one of its players (or someone about to join) sees it. */
 export interface Room {
   serverTime: string;
   id: string;
   code: string;
   status: "open" | "started" | "closed" | "expired";
+  game: RoomGame;
   difficulty: RoomDifficulty;
   minutes: RoomMinutes;
+  /** Output Rush rooms only. */
+  rounds: RushRounds | null;
   expiresAt: string;
   battleId: string | null;
+  /** The Output Rush match, once a Rush room has started. */
+  rushMatchId: string | null;
   isHost: boolean;
   host: RoomPlayer;
   guest: RoomPlayer | null;
@@ -116,8 +124,10 @@ export interface Room {
 
 export interface RecentRoom {
   opponent: RoomPlayer;
+  game: RoomGame;
   difficulty: RoomDifficulty;
   minutes: RoomMinutes;
+  rounds: RushRounds | null;
   playedAt: string;
 }
 
@@ -199,6 +209,75 @@ export interface Notifications {
   outgoingChallenge: Challenge | null;
 }
 
+export type RushMatchmakingStatus =
+  | { status: "queued"; waitedMs: number }
+  | { status: "matched"; matchId: string }
+  | { status: "timeout" };
+
+export interface RushRound {
+  round: number;
+  opensAt: string;
+  closesAt: string;
+  language: Language;
+  difficulty: "easy" | "medium" | "hard";
+  code: string;
+  options: string[];
+  /** The round is over: the answer and both picks are shown. */
+  revealed: boolean;
+  /** Index of the right option: once revealed, or once you have answered. */
+  answer: number | null;
+  yourChoice: number | null;
+  yourPoints: number | null;
+  rivalAnswered: boolean;
+  /** Only once revealed. */
+  rivalChoice: number | null;
+  rivalPoints: number | null;
+}
+
+export interface RushPlayer {
+  userId: string;
+  username: string;
+  avatar: string;
+  isYou: boolean;
+  ratingBefore: number;
+  ratingAfter: number | null;
+  result: "win" | "loss" | "draw" | null;
+  /** Right answers, once the match is over. */
+  correct: number | null;
+  /** Your own score counts every answer; the rival's only revealed rounds. */
+  score: number;
+}
+
+/** An Output Rush match as one of its players sees it. Rounds appear as they open. */
+export interface RushState {
+  serverTime: string;
+  match: {
+    id: string;
+    status: "active" | "finished";
+    isRated: boolean;
+    rounds: number;
+    roundMs: number;
+    revealMs: number;
+    startsAt: string;
+    endsAt: string;
+    finishedAt: string | null;
+    winnerId: string | null;
+    finishReason: "score" | "draw" | "forfeit" | null;
+    roomCode: string | null;
+  };
+  /** You first. */
+  players: RushPlayer[];
+  rounds: RushRound[];
+}
+
+export interface RushAnswer {
+  round: number;
+  choice: number;
+  correct: boolean;
+  points: number;
+  answer: number;
+}
+
 export interface ApiClient {
   getFriends(): Promise<FriendList>;
   /** Up to 8 players whose username contains `query` (3+ letters), with how you stand with each. */
@@ -219,6 +298,13 @@ export interface ApiClient {
   cancelChallenge(challengeId: string): Promise<Challenge>;
   getNotifications(): Promise<Notifications>;
   createRoom(difficulty: RoomDifficulty, minutes: RoomMinutes): Promise<Room>;
+  createRushRoom(difficulty: RoomDifficulty, rounds: RushRounds): Promise<Room>;
+  joinRush(): Promise<RushMatchmakingStatus>;
+  cancelRush(): Promise<void>;
+  getActiveRush(): Promise<string | null>;
+  getRush(matchId: string): Promise<RushState>;
+  answerRush(matchId: string, round: number, choice: number): Promise<RushAnswer>;
+  forfeitRush(matchId: string): Promise<void>;
   getCurrentRoom(): Promise<Room | null>;
   /** Your last 3 played rooms (opponent and settings). */
   getRecentRooms(): Promise<RecentRoom[]>;
@@ -316,6 +402,19 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     cancelChallenge: (id) => request("POST", `/api/challenges/${id}/cancel`),
     getNotifications: () => request("GET", "/api/notifications"),
     createRoom: (difficulty, minutes) => request("POST", "/api/rooms", { difficulty, minutes }),
+    createRushRoom: (difficulty, rounds) =>
+      request("POST", "/api/rooms", { game: "rush", difficulty, rounds }),
+    joinRush: () => request("POST", "/api/rush/join"),
+    cancelRush: async () => {
+      await request("POST", "/api/rush/cancel");
+    },
+    getActiveRush: async () =>
+      (await request<{ matchId: string | null }>("GET", "/api/rush/active")).matchId,
+    getRush: (id) => request("GET", `/api/rush/${id}`),
+    answerRush: (id, round, choice) => request("POST", `/api/rush/${id}/answer`, { round, choice }),
+    forfeitRush: async (id) => {
+      await request("POST", `/api/rush/${id}/forfeit`);
+    },
     getCurrentRoom: async () =>
       (await request<{ room: Room | null }>("GET", "/api/rooms/current")).room,
     getRecentRooms: async () =>
